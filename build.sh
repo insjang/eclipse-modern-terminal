@@ -49,6 +49,8 @@ if [ "${1:-}" = site ]; then
 	S=$OUT/site-src; rm -rf "$S" "$OUT/site" "$OUT/p2cfg" "$OUT/p2.log" && mkdir -p "$S/plugins" "$S/features/f"
 	cp "$OUT"/io.github.insjang.terminal.*.jar "$S/plugins/"
 	sed -E "s/[0-9.]+\.qualifier/$VER/; s/version=\"0\.0\.0\"/version=\"$VER\"/" "$HERE/feature/feature.xml" > "$S/features/f/feature.xml"
+	# the license dialog shows NOTICE and the full EPL-2.0 text, as other features show their whole agreement
+	python3 -c "import sys,html;p=sys.argv[1];t=open(p).read();l=open(sys.argv[2]).read().strip()+'\n\n'+open(sys.argv[3]).read().strip();open(p,'w').write(t.replace('@LICENSE@',html.escape(l,quote=False)))" "$S/features/f/feature.xml" "$HERE/NOTICE" "$HERE/LICENSE"
 	(cd "$S/features/f" && jar cf "../io.github.insjang.terminal_$VER.jar" feature.xml) && rm -r "$S/features/f"
 	# run the p2 publisher from $ECLIPSE with a throwaway configuration area, so the install itself is not touched
 	mkdir -p "$OUT/p2cfg" && cp -r "$ECLIPSE/configuration/config.ini" "$ECLIPSE/configuration/org.eclipse.equinox.simpleconfigurator" "$OUT/p2cfg/"
