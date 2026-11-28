@@ -892,10 +892,10 @@ public class VT100EmulatorTest {
 		run("A\033[1921b");
 		assertAll(() -> assertEquals(2, data.getCursorColumn()),
 				() -> assertEquals('A', data.getChar(data.getCursorLine(), 1)));
-		// a huge count costs a screenful, and leaves the cursor where the whole count would
+		// a count past 65535 is 65535, as in xterm: 1 + 65535 A's end 16 into a line
 		long start = System.nanoTime();
 		run("\033[2J\033[HA\033[99999b");
-		assertAll(() -> assertEquals(0, data.getCursorColumn()),
+		assertAll(() -> assertEquals(16, data.getCursorColumn()),
 				() -> assertTrue(System.nanoTime() - start < 5_000_000_000L));
 	}
 
@@ -1388,5 +1388,63 @@ public class VT100EmulatorTest {
 		// no stop left: the tab goes to the last column
 		run("\tX");
 		assertTextEquals(" ".repeat(39) + "X");
+	}
+
+	@Test
+	public void testRestoreWithNothingSavedGivesTheDefaultRendition() {
+		// ESC 8 with nothing saved brings back the defaults, the rendition too (xterm)
+		int line = data.getHeight() - WINDOW_LINES;
+		run("\033[31m\0338x");
+		TerminalStyle x = data.getStyle(line, 0);
+		// and after a full reset, which forgets what was saved
+		run("\0337\033c\033[31m\0338y");
+		assertAll(() -> assertTextEquals("y"), () -> assertEquals(TerminalStyle.getDefaultStyle(), x),
+				() -> assertEquals(TerminalStyle.getDefaultStyle(), data.getStyle(line, 0)));
+	}
+
+	/** @return the lines, the cursor and the height that writing the input leaves */
+	private static String screenAfter(boolean immediateWrap, String input) throws IOException {
+		ITerminalTextData text = TerminalTextDataFactory.makeTerminalTextData();
+		VT100Emulator e = new VT100Emulator(text, new MockTerminalControlForText(), null);
+		e.resetState();
+		e.setDimensions(4, 5);
+		text.setMaxHeight(9);
+		e.setVT100LineWrapping(!immediateWrap);
+		Reader reader = new StringReader(input);
+		e.setInputStreamReader(reader);
+		e.processText();
+		StringJoiner lines = new StringJoiner("|");
+		for (int i = 0; i < text.getHeight(); i++) {
+			char[] chars = text.getChars(i);
+			lines.add(chars == null ? "" : new String(chars));
+		}
+		return lines + " cursor " + text.getCursorLine() + "," + text.getCursorColumn();
+	}
+
+	@Test
+	public void testRepeatWritesWhatTheCharactersWould() throws IOException {
+		// REP is the character written that many times more: the history and what it evicts too
+		for (boolean immediate : new boolean[] { false, true }) {
+			for (String c : new String[] { "A", "\u4e2d" }) {
+				for (int count = 1; count < 60; count++) {
+					String history = "h1\r\nh2\r\nh3\r\nh4\r\nh5\r\n";
+					assertEquals(screenAfter(immediate, history + c.repeat(count + 1)),
+							screenAfter(immediate, history + c + "\033[" + count + "b"), c + " " + count + " " + immediate);
+				}
+			}
+		}
+	}
+
+	@Test
+	public void testParametersStopAt65535() {
+		// as in xterm, a parameter past 65535 is 65535: no count or position runs over
+		String max = Integer.toString(Integer.MAX_VALUE);
+		run("\033[1;1H\033[" + max + "CX", "\033[2;1H\033[99999999999CY",
+				"\033[3;1Habcdef\033[3;3H\033[" + max + "@", "\033[4;1Habcdef\033[4;3H\033[" + max + "P",
+				"\033[5;1Habcdef\033[5;3H\033[" + max + "X");
+		assertTextEquals(" ".repeat(WINDOW_COLUMNS - 1) + "X", " ".repeat(WINDOW_COLUMNS - 1) + "Y", "ab", "ab", "ab");
+		// in origin mode a far line is the last one of the region
+		run("\033[10;12r\033[?6h\033[" + max + ";1H\033[6n");
+		assertEquals("\033[3;1R", control.takeOutput());
 	}
 }

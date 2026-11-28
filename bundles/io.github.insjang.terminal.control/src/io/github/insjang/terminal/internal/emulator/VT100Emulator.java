@@ -57,7 +57,6 @@ import io.github.insjang.terminal.connector.Logger;
 import io.github.insjang.terminal.control.TerminalDirectory;
 import io.github.insjang.terminal.control.TerminalTitleRequestor;
 import io.github.insjang.terminal.internal.control.impl.ITerminalControlForText;
-import io.github.insjang.terminal.internal.model.CharWidth;
 import io.github.insjang.terminal.model.ITerminalTextData;
 import io.github.insjang.terminal.model.TerminalStyle;
 
@@ -71,6 +70,9 @@ import io.github.insjang.terminal.model.TerminalStyle;
  */
 public class VT100Emulator implements ControlListener {
 	/** This is a character processing state: Initial state. */
+	/** the largest value a parameter of a control sequence takes, as in xterm (MAX_I_PARAM) */
+	private static final int MAX_PARAMETER = 65535;
+
 	private static final int ANSISTATE_INITIAL = 0;
 
 	/** This is a character processing state: We've seen an escape character. */
@@ -189,9 +191,6 @@ public class VT100Emulator implements ControlListener {
 	private record Saved(int line, int column, boolean wrapPending, TerminalStyle style, boolean originMode,
 			boolean lineDrawing0, boolean lineDrawing1, int invokedCharset) {
 	}
-
-	/** what ESC 8 brings back when nothing was saved: the home position and the defaults */
-	private static final Saved NOTHING_SAVED = new Saved(0, 0, false, null, false, false, false, 0);
 
 	/**
 	 * The slots of ESC 7, one per screen as in xterm: [0] on the normal screen, [1] on
@@ -328,17 +327,19 @@ public class VT100Emulator implements ControlListener {
 				originMode, lineDrawing[0], lineDrawing[1], invokedCharset);
 	}
 
-	/** @return what the slot holds, or the defaults when nothing was saved there */
+	/**
+	 * @return what the slot holds, or what ESC 8 brings back when nothing was saved
+	 *         there: the home position and the defaults, the rendition too (xterm)
+	 */
 	private Saved saved(int slot) {
-		return saved[slot] != null ? saved[slot] : NOTHING_SAVED;
+		return saved[slot] != null ? saved[slot]
+				: new Saved(0, 0, false, text.getDefaultStyle(), false, false, false, 0);
 	}
 
 	/** what DECSC saves besides the cursor, put back: rendition, origin mode, character sets */
 	private void restoreModes(int slot) {
 		Saved s = saved(slot);
-		if (s.style() != null) {
-			text.setStyle(s.style());
-		}
+		text.setStyle(s.style());
 		originMode = s.originMode();
 		lineDrawing[0] = s.lineDrawing0();
 		lineDrawing[1] = s.lineDrawing1();
@@ -1185,14 +1186,9 @@ public class VT100Emulator implements ControlListener {
 			// Repeat the preceding graphic character (REP)
 			if (repeatable != null) {
 				String c = repeatable;
-				// past a screenful every line written is a line of c scrolled up: whole lines
-				// of them more change neither the screen nor the cursor, so a huge count
-				// costs no more than a screenful and a line. A line holds columns / width
-				// of them: a wide c leaves the last column of an odd width empty
-				int perLine = Math.max(1, text.getColumns() / Math.max(1, CharWidth.cells(c.codePointAt(0))));
-				int screen = text.getLines() * perLine;
-				int count = getAnsiCount(0);
-				displayNewText(c.repeat(count <= screen ? count : screen + (count - screen) % perLine));
+				// written as often as asked, as in xterm: what scrolls off goes into the
+				// history. The count is MAX_PARAMETER at most
+				displayNewText(c.repeat(getAnsiCount(0)));
 				lastGraphic = c;
 			}
 			break;
@@ -2035,8 +2031,9 @@ public class VT100Emulator implements ControlListener {
 	 * This method returns one of the numeric ANSI parameters received in the
 	 * most recent escape sequence.
 	 *
-	 * @return The <i>parameterIndex</i>th numeric ANSI parameter or -1 if the
-	 *         index is out of range or 1 if parse failed (1 is also a legitimate value)
+	 * @return The <i>parameterIndex</i>th numeric ANSI parameter, at most
+	 *         MAX_PARAMETER, or -1 if the index is out of range or 1 if it is not a
+	 *         number (1 is also a legitimate value)
 	 */
 	private int getAnsiParameter(int parameterIndex) {
 		if (parameterIndex < 0 || parameterIndex >= ansiParameters.length) {
@@ -2044,24 +2041,23 @@ public class VT100Emulator implements ControlListener {
 			return -1;
 		}
 
-		String parameter = ansiParameters[parameterIndex].toString();
+		CharSequence parameter = ansiParameters[parameterIndex];
 
 		if (parameter.length() == 0) {
 			return 1;
 		}
 
-		// return 1 on failed parseInt
-		int parameterValue = 1;
-
-		// Don't trust the remote endpoint to send well formed numeric
-		// parameters.
-
-		try {
-			parameterValue = Integer.parseInt(parameter);
-		} catch (NumberFormatException ex) {
-			parameterValue = 1;
+		// Don't trust the remote endpoint to send well formed numeric parameters:
+		// 1 for one that is not a number, and one past MAX_PARAMETER is
+		// MAX_PARAMETER, as in xterm, so that no count or position runs over
+		int parameterValue = 0;
+		for (int i = 0; i < parameter.length(); i++) {
+			char digit = parameter.charAt(i);
+			if (digit < '0' || digit > '9') {
+				return 1;
+			}
+			parameterValue = Math.min(parameterValue * 10 + digit - '0', MAX_PARAMETER);
 		}
-
 		return parameterValue;
 	}
 
