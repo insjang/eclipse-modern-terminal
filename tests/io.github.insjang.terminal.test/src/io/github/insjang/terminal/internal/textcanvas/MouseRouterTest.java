@@ -64,6 +64,22 @@ public class MouseRouterTest {
 	}
 
 	@Test
+	public void aPressWhileTheTerminalHoldsAButtonIsTheTerminals() {
+		// the program took the right press, the terminal a shift- or Ctrl-left press;
+		// the key let go, the middle press joins the terminal's gesture
+		for (int key : new int[] { SWT.SHIFT, SWT.MOD1 }) {
+			got.setLength(0);
+			assertTrue(router.press(3, 0, cell));
+			assertFalse(router.press(1, key | SWT.BUTTON3, cell));
+			assertFalse(router.press(2, SWT.BUTTON1 | SWT.BUTTON3, cell));
+			assertFalse(router.release(2, SWT.BUTTON1 | SWT.BUTTON2 | SWT.BUTTON3, cell));
+			assertFalse(router.release(1, SWT.BUTTON1 | SWT.BUTTON3, cell));
+			assertTrue(router.release(3, SWT.BUTTON3, cell));
+			assertEquals("press0 release0 ", got.toString());
+		}
+	}
+
+	@Test
 	public void ctrlWheelStillGoesToTheProgram() {
 		assertTrue(router.wheel(1, SWT.MOD1, cell));
 		assertEquals("wheel16 ", got.toString());

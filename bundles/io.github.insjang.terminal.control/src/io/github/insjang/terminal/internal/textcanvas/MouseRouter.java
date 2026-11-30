@@ -47,7 +47,7 @@ final class MouseRouter {
 	 */
 	boolean press(int button, int stateMask, Point cell) {
 		int bit = 1 << button;
-		boolean program = takes(stateMask, cell) && heldButton(stateMask, fProgramButtons) >= 0
+		boolean program = takes(stateMask, cell) && !terminalHolds(stateMask, fProgramButtons)
 				&& fProgram.button(button, modifiers(stateMask), cell, true);
 		fLastPressProgram = program;
 		if (button == 3) {
@@ -141,6 +141,21 @@ final class MouseRouter {
 	 */
 	static int modifiers(int stateMask) {
 		return ((stateMask & SWT.ALT) != 0 ? 8 : 0) | ((stateMask & SWT.CTRL) != 0 ? 16 : 0);
+	}
+
+	/**
+	 * @param program the buttons whose press went to the program, as bits 1 &lt;&lt; button
+	 * @return whether a button held is the terminal's, its press not having gone to
+	 *         the program
+	 */
+	static boolean terminalHolds(int stateMask, int program) {
+		int[] masks = { SWT.BUTTON1, SWT.BUTTON2, SWT.BUTTON3 };
+		for (int button = 1; button <= 3; button++) {
+			if ((stateMask & masks[button - 1]) != 0 && (program & 1 << button) == 0) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
