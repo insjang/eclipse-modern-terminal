@@ -2449,6 +2449,14 @@ public class VT100Emulator implements ControlListener {
 		text.setVT100LineWrapping(enable);
 	}
 
+	/**
+	 * Public for the tests, which run in another bundle: a resize lays the screen
+	 * out as the Windows console does, see {@link ConsoleLayout}.
+	 */
+	public void setConsoleLayout(boolean enable) {
+		text.setConsoleLayout(enable);
+	}
+
 	boolean isVT100LineWrapping() {
 		return text.isVT100LineWrapping();
 	}

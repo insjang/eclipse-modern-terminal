@@ -1447,4 +1447,97 @@ public class VT100EmulatorTest {
 		run("\033[10;12r\033[?6h\033[" + max + ";1H\033[6n");
 		assertEquals("\033[3;1R", control.takeOutput());
 	}
+
+	/** @return the lines of the screen, each wide character once, without trailing blanks */
+	private List<String> screen(int lines) {
+		List<String> screen = new ArrayList<>();
+		for (int line = data.getHeight() - lines; line < data.getHeight(); line++) {
+			char[] chars = data.getChars(line);
+			StringBuilder text = new StringBuilder();
+			for (int col = 0; chars != null && col < chars.length; col++) {
+				if (data.getCellWidth(line, col) != 0) {
+					text.append(chars[col] == '\0' ? ' ' : chars[col]);
+				}
+			}
+			screen.add(text.toString().stripTrailing());
+		}
+		return screen;
+	}
+
+	@Test
+	public void testConsoleLayoutJoinsAndSplitsWrappedLines() {
+		// as the Windows console lays out its screen on a resize (ConPTY does not draw it again)
+		emulator.setConsoleLayout(true);
+		emulator.setVT100LineWrapping(true);
+		emulator.setDimensions(4, 10);
+		run("abcdefghijKLM\r\nxyz");
+		assertEquals(List.of("abcdefghij", "KLM", "xyz", ""), screen(4));
+		emulator.setDimensions(4, 20);
+		assertAll(() -> assertEquals(List.of("abcdefghijKLM", "xyz", "", ""), screen(4)),
+				() -> assertCursorLocation(data.getHeight() - 4 + 1, 3));
+		emulator.setDimensions(4, 5);
+		assertAll(() -> assertEquals(List.of("abcde", "fghij", "KLM", "xyz"), screen(4)),
+				() -> assertCursorLocation(data.getHeight() - 4 + 3, 3));
+		// what went off the top is in the history
+		emulator.setDimensions(3, 5);
+		assertEquals(List.of("fghij", "KLM", "xyz"), screen(3));
+		assertEquals("abcde", new String(data.getChars(data.getHeight() - 4)));
+	}
+
+	@Test
+	public void testConsoleLayoutDropsTheCellAWideCharacterLeft() {
+		emulator.setConsoleLayout(true);
+		emulator.setVT100LineWrapping(true);
+		emulator.setDimensions(3, 5);
+		// a b and \ud55c take four cells: \uae00 goes to the next line, the last cell left empty
+		run("ab\ud55c\uae00!");
+		assertEquals(List.of("ab\ud55c", "\uae00!", ""), screen(3));
+		emulator.setDimensions(3, 10);
+		assertEquals(List.of("ab\ud55c\uae00!", "", ""), screen(3));
+		// narrower again, the wide character goes whole to the next line; the cursor's
+		// cell after "!" does not fit either, so "ab" goes up into the history
+		emulator.setDimensions(3, 3);
+		assertAll(() -> assertEquals(List.of("\ud55c", "\uae00!", ""), screen(3)),
+				() -> assertCursorLocation(data.getHeight() - 1, 0),
+				() -> assertEquals("ab", new String(data.getChars(data.getHeight() - 4)).replace("\0", "")));
+	}
+
+	@Test
+	public void testConsoleLayoutTallerAddsEmptyLinesBelow() {
+		emulator.setConsoleLayout(true);
+		emulator.setDimensions(3, 10);
+		run("1\r\n2\r\n3\r\n4\r\n5");
+		assertEquals(List.of("3", "4", "5"), screen(3));
+		// the console does not bring back what scrolled off: it is not its own
+		emulator.setDimensions(5, 10);
+		assertAll(() -> assertEquals(List.of("3", "4", "5", "", ""), screen(5)),
+				() -> assertCursorLocation(data.getHeight() - 5 + 2, 1));
+		// shorter, the lines below the cursor go first
+		emulator.setDimensions(3, 10);
+		assertEquals(List.of("3", "4", "5"), screen(3));
+		emulator.setDimensions(2, 10);
+		assertEquals(List.of("4", "5"), screen(2));
+	}
+
+	@Test
+	public void testConsoleLayoutKeepsTheCursorsDistanceFromTheText() {
+		emulator.setConsoleLayout(true);
+		emulator.setVT100LineWrapping(true);
+		emulator.setDimensions(3, 10);
+		// the cursor stands three cells after "abcdef": the line reaches as far as it
+		run("abcdef\033[3C");
+		emulator.setDimensions(3, 4);
+		assertAll(() -> assertEquals(List.of("abcd", "ef", ""), screen(3)),
+				() -> assertCursorLocation(data.getHeight() - 3 + 2, 1));
+	}
+
+	@Test
+	public void testWithoutConsoleLayoutAResizeKeepsTheLines() {
+		// what other connectors get: no lines laid out again
+		emulator.setVT100LineWrapping(true);
+		emulator.setDimensions(4, 10);
+		run("abcdefghijKLM");
+		emulator.setDimensions(4, 20);
+		assertEquals("abcdefghij", screen(4).get(screen(4).indexOf("abcdefghij")));
+	}
 }

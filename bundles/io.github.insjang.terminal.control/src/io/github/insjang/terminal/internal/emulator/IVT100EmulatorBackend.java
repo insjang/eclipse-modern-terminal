@@ -224,6 +224,15 @@ public interface IVT100EmulatorBackend {
 	void setVT100LineWrapping(boolean enable);
 
 	/**
+	 * Makes a resize lay the screen out as the Windows console lays out its own,
+	 * for a program that runs in it: the console writes to the terminal at
+	 * positions in its screen and does not draw it again after a resize.
+	 *
+	 * @param enable whether to do so (default is off)
+	 */
+	void setConsoleLayout(boolean enable);
+
+	/**
 	 * Auto wrap mode (DECAWM, CSI ? 7 h/l), on by default. Off, a character
 	 * written at the right margin replaces the one there and the cursor stays.
 	 */

@@ -155,5 +155,17 @@ public interface ITerminalControl {
 	 */
 	boolean isVT100LineWrapping();
 
+	/**
+	 * Makes a resize lay the screen out as the Windows console lays out its own:
+	 * for a connector whose program runs in a console of ConPTY, which writes to
+	 * the terminal at positions in its own screen and does not draw it again
+	 * after a resize.
+	 *
+	 * @param enable whether to do so (default is off)
+	 * @since 1.1
+	 */
+	default void setConsoleLayout(boolean enable) {
+	}
+
 	void updateTerminalDimensions();
 }

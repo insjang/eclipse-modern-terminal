@@ -1755,6 +1755,11 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 	}
 
 	@Override
+	public void setConsoleLayout(boolean enable) {
+		getTerminalText().setConsoleLayout(enable);
+	}
+
+	@Override
 	public boolean isVT100LineWrapping() {
 		return getTerminalText().isVT100LineWrapping();
 	}

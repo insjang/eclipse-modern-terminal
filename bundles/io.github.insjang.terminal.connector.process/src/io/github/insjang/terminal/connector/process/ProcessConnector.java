@@ -219,6 +219,9 @@ public class ProcessConnector extends AbstractStreamsConnector {
 			if (terminal && !isAnsiTerminal) {
 				control.setVT100LineWrapping(true);
 			}
+			// the console of ConPTY lays out its own screen on a resize and does not draw
+			// it again: the terminal lays out its screen the same way
+			control.setConsoleLayout(console != null);
 
 			// connect the streams
 			connectStreams(control, process.getOutputStream(), process.getInputStream(),

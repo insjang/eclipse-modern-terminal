@@ -188,6 +188,12 @@ public class VT100BackendTraceDecorator implements IVT100EmulatorBackend {
 	}
 
 	@Override
+	public void setConsoleLayout(boolean enable) {
+		fWriter.println("setConsoleLayout(" + enable + ")"); //$NON-NLS-1$ //$NON-NLS-2$
+		fBackend.setConsoleLayout(enable);
+	}
+
+	@Override
 	public void setVT100LineWrapping(boolean enable) {
 		fWriter.println("setVT100LineWrapping(" + enable + ")"); //$NON-NLS-1$ //$NON-NLS-2$
 		fBackend.setVT100LineWrapping(enable);

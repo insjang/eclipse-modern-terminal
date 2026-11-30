@@ -148,6 +148,8 @@ public class VT100EmulatorBackend implements IVT100EmulatorBackend {
 	/** the rendition the shell had selected: 1049 saves it with the cursor, as DECSC does */
 	private TerminalStyle fNormalStyle;
 	private boolean fVT100LineWrapping;
+	/** whether a resize lays the screen out as the Windows console does, see {@link ConsoleLayout} */
+	private boolean fConsoleLayout;
 	private boolean fAutoWrap = true;
 	/** the preference: count code points one at a time, as wcwidth does, not clusters whole */
 	private boolean fLegacyWidth;
@@ -347,6 +349,10 @@ public class VT100EmulatorBackend implements IVT100EmulatorBackend {
 				setCursor(cl - drop, cc);
 				return;
 			}
+			if (fConsoleLayout) {
+				resizeAsConsole(lines, cols, cl, cc);
+				return;
+			}
 			int height = fTerminal.getHeight();
 			if (lines < fLines) {
 				// A shorter screen loses the lines below the cursor first, as in tmux, and
@@ -371,6 +377,43 @@ public class VT100EmulatorBackend implements IVT100EmulatorBackend {
 			cl = acl - (newLines - fLines);
 			setCursor(cl, cc);
 		}
+	}
+
+	/**
+	 * Resizes the normal screen as the Windows console resizes its own (see
+	 * {@link ConsoleLayout}): the console lays its screen out at the new width,
+	 * as high as the larger of the two screens, what does not fit going off the
+	 * top; a taller screen shows empty lines below, a shorter one moves down only
+	 * as far as the cursor needs. What goes off the top goes into the history here,
+	 * what is below the new screen is gone.
+	 */
+	private void resizeAsConsole(int lines, int cols, int cursorLine, int cursorColumn) {
+		int top = fTerminal.getHeight() - fLines;
+		int buffer = Math.max(fLines, lines);
+		ConsoleLayout.Result laidOut = ConsoleLayout.reflow(fTerminal, top, fLines, fColumns, cols, buffer,
+				cursorLine, cursorColumn);
+		// what the console keeps: the last lines of its buffer, then what its new screen shows
+		int first = Math.max(0, laidOut.count() - buffer);
+		int cursor = laidOut.cursorLine() - first;
+		int shown = Math.max(0, cursor - (lines - 1));
+		int intoHistory = first + shown;
+		fLines = lines;
+		fColumns = cols;
+		fTerminal.setDimensions(top + intoHistory + lines, cols);
+		for (int i = 0; i < intoHistory + lines; i++) {
+			if (i < laidOut.lines().getHeight()) {
+				fTerminal.copyLine(laidOut.lines(), i, top + i);
+			} else {
+				fTerminal.cleanLine(top + i);
+			}
+		}
+		// the history keeps no more than it may
+		int over = fTerminal.getHeight() - fTerminal.getMaxHeight();
+		if (fTerminal.getMaxHeight() > 0 && over > 0) {
+			fTerminal.scroll(0, fTerminal.getHeight(), -over);
+			fTerminal.setDimensions(fTerminal.getHeight() - over, cols);
+		}
+		setCursor(cursor - shown, Math.min(laidOut.cursorColumn(), cols - 1));
 	}
 
 	/**
@@ -1368,6 +1411,11 @@ public class VT100EmulatorBackend implements IVT100EmulatorBackend {
 	@Override
 	public void setVT100LineWrapping(boolean enable) {
 		fVT100LineWrapping = enable;
+	}
+
+	@Override
+	public void setConsoleLayout(boolean enable) {
+		fConsoleLayout = enable;
 	}
 
 	@Override

@@ -2298,7 +2298,7 @@ public class VT100EmulatorBackendTest {
 		// settings that change no cell and move no cursor; a resize that changes the
 		// screen ends the cluster itself, one that changes nothing leaves it
 		Set<String> text = Set.of("appendString", "setStyle", "setDefaultStyle", "setInsertMode",
-				"setVT100LineWrapping", "setScrollRegion", "setBufferLineLimit", "setLink", "setShellMark",
+				"setVT100LineWrapping", "setConsoleLayout", "setScrollRegion", "setBufferLineLimit", "setLink", "setShellMark",
 				"setLegacyWidth", "setGraphemeMode", "setAutoWrap", "setWrapPending");
 		int checked = 0;
 		for (Method method : VT100EmulatorBackend.class.getDeclaredMethods()) {
