@@ -745,7 +745,7 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 	 * on a key that types gives a control character instead, which keeps its Alt: ESC
 	 * before it, so Ctrl+Alt+V reaches Codex as itself. Backspace, Enter, Tab and Esc
 	 * are no such keys: Windows gives their control character with AltGr still held
-	 * too, and they keep sending only that.
+	 * too, and they keep sending only that. Nor is a dead key, which has no character.
 	 *
 	 * @param stateMask the modifiers of the key event
 	 * @param keyCode   the key of the key event
@@ -756,8 +756,25 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 		if ((stateMask & SWT.ALT) == 0) {
 			return false;
 		}
-		boolean typingKey = keyCode >= '\u0020' && keyCode < '\u007f';
-		return (stateMask & SWT.CTRL) == 0 || typingKey && (character < '\u0020' || character == '\u007f');
+		// a layout's own letter too, Cyrillic or Greek, but not SWT's codes for special keys
+		boolean typingKey = keyCode >= '\u0020' && keyCode != SWT.DEL && (keyCode & SWT.KEYCODE_BIT) == 0;
+		boolean controlCharacter = character > 0 && character < '\u0020' || character == '\u007f';
+		return (stateMask & SWT.CTRL) == 0 || typingKey && controlCharacter;
+	}
+
+	/**
+	 * The modifiers a key goes out with. Delete pressed with AltGr still held, which SWT
+	 * reports as Ctrl+Alt, is a Delete without them; a real Ctrl+Alt+Delete is the
+	 * system's and does not get here.
+	 *
+	 * @param stateMask the modifiers of the key event
+	 * @param keyCode   the key of the key event
+	 * @return the modifiers that count
+	 */
+	public static int keyModifiers(int stateMask, int keyCode) {
+		int modifiers = stateMask & SWT.MODIFIER_MASK;
+		int altGr = SWT.CTRL | SWT.ALT;
+		return keyCode == SWT.DEL && (modifiers & altGr) == altGr ? modifiers & ~altGr : modifiers;
 	}
 
 	protected void sendChar(char chKey, boolean altKeyPressed) {
@@ -1045,10 +1062,11 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 		fFocusListener = new TerminalFocusListener();
 
 		getCtlText().addKeyListener(fKeyHandler);
-		// Shift+Tab is a key for the program (back tab, see keyPressed), not a move of the focus out of the terminal
+		// Shift+Tab is a key for the connected program (back tab, see keyPressed); with nothing connected it moves the
+		// focus out of the terminal (Ctrl+Shift+Tab, which does so upstream, goes through the tabs here)
 		getCtlText().addTraverseListener(e -> {
 			if (e.detail == SWT.TRAVERSE_TAB_PREVIOUS && (e.stateMask & SWT.MODIFIER_MASK) == SWT.SHIFT) {
-				e.doit = false;
+				e.doit = !isConnected();
 			}
 		});
 		getCtlText().addFocusListener(fFocusListener);
@@ -1239,7 +1257,7 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 			event.doit = false;
 
 			char character = event.character;
-			int modifierKeys = event.stateMask & SWT.MODIFIER_MASK;
+			int modifierKeys = keyModifiers(event.stateMask, event.keyCode);
 			boolean ctrlKeyPressed = (event.stateMask & SWT.CTRL) != 0;
 			boolean onlyCtrlKeyPressed = modifierKeys == SWT.CTRL;
 			boolean macCmdKeyPressed = (event.stateMask & SWT.COMMAND) != 0;
@@ -1262,10 +1280,9 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 				return;
 			}
 
-			// Manage the Del key: with a modifier as xterm spells it, Ctrl+Delete deleting a word in Codex
-			if (event.keyCode == SWT.DEL) {
-				String modified = modifiedSpecialKey(SWT.DEL, modifierKeys);
-				sendString(modified != null ? modified : "\u001b[3~"); //$NON-NLS-1$
+			// Shift+Tab sends back tab (CSI Z), as xterm and Windows Terminal do: Claude Code and OpenCode switch modes with it
+			if (event.keyCode == SWT.TAB && modifierKeys == SWT.SHIFT) {
+				sendString("\u001b[Z"); //$NON-NLS-1$
 				return;
 			}
 
@@ -1287,7 +1304,7 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 			// is 50.
 			// On a Mac, the Cmd key is always used for local commands.
 
-			if (macCmdKeyPressed || (character == '\u0000' && event.keyCode != 50)) {
+			if (macCmdKeyPressed || event.keyCode == SWT.DEL || (character == '\u0000' && event.keyCode != 50)) {
 				// A special key was pressed.  Figure out which one it was and send the
 				// appropriate ANSI escape sequence.
 				//
@@ -1300,6 +1317,12 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 				boolean onlyMacCmdKeyPressed = modifierKeys == SWT.COMMAND;
 
 				switch (event.keyCode) {
+				case SWT.DEL:
+					if (!anyModifierPressed) {
+						escSeq = "\u001b[3~"; //$NON-NLS-1$
+					}
+					break;
+
 				case 0x1000001: // Up arrow.
 					if (!anyModifierPressed) {
 						escSeq = fApplicationCursorKeys ? "\u001bOA" : "\u001b[A"; //$NON-NLS-1$ //$NON-NLS-2$
@@ -1444,10 +1467,11 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 				}
 
 				// a key Eclipse has a binding for stays with it, as Alt+Right (Quick Access)
-				// and Alt+Up (Maximize) do in this terminal; on the alternate screen the
-				// arrows go to the full screen program, Codex and Claude Code using Alt+Up
-				boolean arrow = event.keyCode >= SWT.ARROW_UP && event.keyCode <= SWT.ARROW_RIGHT;
-				if (escSeq == null && (arrow && fTerminalText.isAlternateScreen() || !hasKeyBinding(accelerator))) {
+				// and Alt+Up (Maximize) do in this terminal; only Alt+Up goes to a full screen
+				// program instead, as Codex edits a queued message with it
+				boolean programKey = event.keyCode == SWT.ARROW_UP && modifierKeys == SWT.ALT
+						&& fTerminalText.isAlternateScreen();
+				if (escSeq == null && (programKey || !hasKeyBinding(accelerator))) {
 					escSeq = modifiedSpecialKey(event.keyCode, modifierKeys);
 				}
 
@@ -1467,18 +1491,18 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 			Logger.log("stateMask = " + event.stateMask); //$NON-NLS-1$
 
 			if (onlyCtrlKeyPressed) {
+				// a digit Eclipse has a binding for stays with it, as Ctrl+3 (Quick Access) does
+				if (event.keyCode >= '2' && event.keyCode <= '8' && hasKeyBinding(accelerator)) {
+					event.doit = true;
+					processKeyBinding(event, accelerator);
+					return;
+				}
 				character = ctrlCharacter(character);
 			}
 
 			// see javadoc on convertBackspace for details
 			if (convertBackspace && !ctrlKeyPressed && character == '\b') {
 				character = 0x7f;
-			}
-
-			// Shift+Tab sends back tab (CSI Z), as xterm and Windows Terminal do: Claude Code and OpenCode switch modes with it
-			if (character == '\t' && (event.stateMask & SWT.MODIFIER_MASK) == SWT.SHIFT) {
-				sendString("\u001b[Z"); //$NON-NLS-1$
-				return;
 			}
 
 			// Shift+Enter sends ESC CR, as Alt+Enter does: a new line in Claude Code, Codex and the like, as on the web
@@ -1529,7 +1553,8 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 		}
 
 		/**
-		 * @return whether an Eclipse key binding active here takes the key
+		 * @return whether an Eclipse key binding active here takes the key; one whose command
+		 *         has no handler here does not, as Cut on Shift+Delete
 		 */
 		private boolean hasKeyBinding(int accelerator) {
 			if (!PlatformUI.isWorkbenchRunning()) {
@@ -1537,7 +1562,10 @@ public class VT100TerminalControl implements ITerminalControlForText, ITerminalC
 			}
 			IBindingService bindingService = PlatformUI.getWorkbench().getAdapter(IBindingService.class);
 			KeyStroke keyStroke = SWTKeySupport.convertAcceleratorToKeyStroke(accelerator);
-			return bindingService != null && bindingService.getPerfectMatch(KeySequence.getInstance(keyStroke)) != null;
+			Binding binding = bindingService == null ? null
+					: bindingService.getPerfectMatch(KeySequence.getInstance(keyStroke));
+			ParameterizedCommand command = binding == null ? null : binding.getParameterizedCommand();
+			return command != null && command.getCommand().isHandled();
 		}
 
 		/*

@@ -1082,6 +1082,21 @@ public class VT100EmulatorTest {
 		assertFalse(VT100TerminalControl.altSendsEscape(SWT.CTRL | SWT.ALT, SWT.CR, '\r'));
 		assertFalse(VT100TerminalControl.altSendsEscape(SWT.CTRL, 'v', '\u0016'));
 		assertFalse(VT100TerminalControl.altSendsEscape(0, 'f', 'f'));
+		// Ctrl+Alt+V on a Russian keyboard, whose key code is the layout's own letter
+		assertTrue(VT100TerminalControl.altSendsEscape(SWT.CTRL | SWT.ALT, '\u043c', '\u0016'));
+		// a dead key with AltGr has no character, a special key no letter
+		assertFalse(VT100TerminalControl.altSendsEscape(SWT.CTRL | SWT.ALT, ']', '\u0000'));
+		assertFalse(VT100TerminalControl.altSendsEscape(SWT.CTRL | SWT.ALT, SWT.KEYPAD_CR, '\r'));
+	}
+
+	@Test
+	public void testKeyModifiers() {
+		// Delete with AltGr still held, which SWT reports as Ctrl+Alt, is a plain Delete
+		assertEquals(0, VT100TerminalControl.keyModifiers(SWT.CTRL | SWT.ALT, SWT.DEL));
+		assertEquals(SWT.SHIFT, VT100TerminalControl.keyModifiers(SWT.CTRL | SWT.ALT | SWT.SHIFT, SWT.DEL));
+		assertEquals(SWT.CTRL, VT100TerminalControl.keyModifiers(SWT.CTRL | SWT.BUTTON1, SWT.DEL));
+		assertEquals(SWT.ALT, VT100TerminalControl.keyModifiers(SWT.ALT, SWT.DEL));
+		assertEquals(SWT.CTRL | SWT.ALT, VT100TerminalControl.keyModifiers(SWT.CTRL | SWT.ALT, SWT.ARROW_UP));
 	}
 
 	@Test
