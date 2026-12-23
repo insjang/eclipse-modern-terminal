@@ -154,11 +154,20 @@ public class LocalFilesTest {
 	}
 
 	@Test
-	public void wslListIsReadAsUtf16OrUtf8() {
-		// wsl -l -q: UTF-16LE, or UTF-8 with WSL_UTF8=1
-		String list = "Ubuntu-24.04\r\n우분투\r\n";
-		assertEquals(list, ShellPaths.wslText(list.getBytes(java.nio.charset.StandardCharsets.UTF_16LE)));
-		assertEquals(list, ShellPaths.wslText(("\uFEFF" + list).getBytes(java.nio.charset.StandardCharsets.UTF_16LE)));
-		assertEquals(list, ShellPaths.wslText(list.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+	public void wslDistributionsAreReadFromTheRegistry() {
+		// reg query HKCU\\...\\Lxss /s; State 3 is one still being installed
+		String lxss = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss";
+		String registry = "\r\n" + lxss + "\r\n    DefaultDistribution    REG_SZ    {b}\r\n    OOBEComplete    REG_DWORD    0x1\r\n"
+				+ entry(lxss, "{a}", "0x1", "Debian") + entry(lxss, "{b}", "0x1", "Ubuntu-24.04")
+				+ entry(lxss, "{c}", "0x1", "docker-desktop") + entry(lxss, "{d}", "0x3", "Fedora");
+		assertEquals(List.of("Ubuntu-24.04", "Debian"), ShellPaths.wslDistributions(registry));
+		// no WSL, or no distribution
+		assertEquals(List.of(), ShellPaths.wslDistributions("ERROR: The system was unable to find the specified registry key or value.\r\n"));
+		assertEquals(List.of(), ShellPaths.wslDistributions(""));
+	}
+
+	private static String entry(String lxss, String id, String state, String name) {
+		return "\r\n" + lxss + "\\" + id + "\r\n    State    REG_DWORD    " + state + "\r\n    DistributionName    REG_SZ    " + name
+				+ "\r\n    BasePath    REG_SZ    C:\\wsl\\" + name + "\r\n";
 	}
 }

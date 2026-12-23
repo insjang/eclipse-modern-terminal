@@ -10,12 +10,6 @@
  *******************************************************************************/
 package io.github.insjang.terminal.view.ui.internal.local.showin.detectors;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.StringReader;
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -103,64 +97,17 @@ public class DetectWSL implements IDetectExternalExecutable {
 		@Override
 		protected IStatus run(IProgressMonitor monitor) {
 			if (result == null) {
-				result = Collections.emptyList();
-				String windir = System.getenv("windir"); //$NON-NLS-1$
-				if (windir == null) {
-					return Status.OK_STATUS;
+				String wsl = System.getenv("windir") + "\\System32\\wsl.exe"; //$NON-NLS-1$ //$NON-NLS-2$
+				List<Map<String, String>> found = new ArrayList<>();
+				for (String distribution : ShellPaths.wslDistributions()) {
+					Map<String, String> m = new HashMap<>();
+					m.put(IExternalExecutablesProperties.PROP_NAME, distribution + " (WSL)"); //$NON-NLS-1$
+					m.put(IExternalExecutablesProperties.PROP_PATH, wsl);
+					m.put(IExternalExecutablesProperties.PROP_ARGS, "--distribution " + distribution); //$NON-NLS-1$
+					m.put(IExternalExecutablesProperties.PROP_TRANSLATE, Boolean.TRUE.toString());
+					found.add(m);
 				}
-				String wsl = windir + "\\System32\\wsl.exe"; //$NON-NLS-1$
-				if (!Files.isExecutable(Paths.get(wsl))) {
-					return Status.OK_STATUS;
-				}
-
-				ProcessBuilder pb = new ProcessBuilder(wsl, "--list", "--quiet"); //$NON-NLS-1$ //$NON-NLS-2$
-				try {
-					Process process = pb.start();
-					try (InputStream is = process.getErrorStream()) {
-						// drain the error stream
-						if (is.readAllBytes().length != 0) {
-							return Status.OK_STATUS;
-						}
-					}
-
-					try (BufferedReader reader = new BufferedReader(
-							new StringReader(ShellPaths.wslText(process.getInputStream().readAllBytes())))) {
-						result = new ArrayList<>();
-						String line = null;
-						while ((line = reader.readLine()) != null) {
-							String distribution = line.trim();
-							if (distribution.isBlank()) {
-								continue;
-							}
-							// docker-desktop entries are not "real" so shouldn't be shown in UI
-							if (distribution.startsWith("docker-desktop")) { //$NON-NLS-1$
-								continue;
-							}
-
-							String name = distribution + " (WSL)"; //$NON-NLS-1$
-							Map<String, String> m = new HashMap<>();
-							m.put(IExternalExecutablesProperties.PROP_NAME, name);
-							m.put(IExternalExecutablesProperties.PROP_PATH, wsl);
-							m.put(IExternalExecutablesProperties.PROP_ARGS, "--distribution " + distribution); //$NON-NLS-1$
-							m.put(IExternalExecutablesProperties.PROP_TRANSLATE, Boolean.TRUE.toString());
-							result.add(m);
-						}
-					}
-
-					try {
-						// lets get the return code to make sure that the process did not produce anything unexpected. As the streams
-						// are closed, the waitFor shouldn't block.
-						if (process.waitFor() != 0) {
-							// WSL can send errors to stdout, so discard results if the exit value ends up being non-zero
-							result.clear();
-						}
-					} catch (InterruptedException e) {
-						// we've been interrupted, give up on the output we have (probably unreachable in practice)
-						result.clear();
-					}
-
-				} catch (IOException e) {
-				}
+				result = found;
 			}
 			return Status.OK_STATUS;
 		}

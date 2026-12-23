@@ -10,7 +10,7 @@
 package io.github.insjang.terminal.view.ui.internal.tabs;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -24,6 +24,10 @@ public final class ShellPaths {
 	private static final Pattern WSL_DRIVE = Pattern.compile("/mnt/([a-zA-Z])(/.*)?"); //$NON-NLS-1$
 	private static final Pattern MSYS_DRIVE = Pattern.compile("/([a-zA-Z])(/.*)?"); //$NON-NLS-1$
 	private static final Pattern URI_DRIVE = Pattern.compile("/([a-zA-Z]):([/\\\\].*)?"); //$NON-NLS-1$
+	private static final String LXSS = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss"; //$NON-NLS-1$
+	private static final Pattern LXSS_DEFAULT = Pattern.compile("(?m)^\\s+DefaultDistribution\\s+REG_SZ\\s+(\\{[^}]+\\})"); //$NON-NLS-1$
+	private static final Pattern LXSS_NAME = Pattern.compile("(?m)^\\s+DistributionName\\s+REG_SZ\\s+(\\S+)"); //$NON-NLS-1$
+	private static final Pattern LXSS_INSTALLED = Pattern.compile("(?m)^\\s+State\\s+REG_DWORD\\s+0x1\\s*$"); //$NON-NLS-1$
 	private static List<String> distributions;
 
 	private ShellPaths() {
@@ -101,28 +105,39 @@ public final class ShellPaths {
 	}
 
 	/**
-	 * What wsl.exe prints about itself (-l): UTF-16LE, or UTF-8 when WSL_UTF8=1 is set. UTF-16 has a NUL
-	 * byte in every line end, UTF-8 none.
+	 * The distributions in what reg.exe prints of the Lxss key: installed ones (State 1), the default one
+	 * first, without Docker Desktop's own.
 	 */
-	public static String wslText(byte[] out) {
-		boolean utf16 = false;
-		for (byte b : out) {
-			utf16 |= b == 0;
+	public static List<String> wslDistributions(String registry) {
+		List<String> names = new ArrayList<>();
+		Matcher defaultId = LXSS_DEFAULT.matcher(registry);
+		String first = defaultId.find() ? defaultId.group(1) : null;
+		for (String key : registry.split("(?m)^(?=HKEY_)")) { //$NON-NLS-1$
+			Matcher name = LXSS_NAME.matcher(key);
+			if (name.find() && LXSS_INSTALLED.matcher(key).find() && !name.group(1).startsWith("docker-desktop")) { //$NON-NLS-1$
+				boolean isDefault = first != null && key.lines().findFirst().orElse("").strip().endsWith(first); //$NON-NLS-1$
+				names.add(isDefault ? 0 : names.size(), name.group(1));
+			}
 		}
-		return new String(out, utf16 ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_8).replace("\uFEFF", ""); //$NON-NLS-1$ //$NON-NLS-2$
+		return names;
 	}
 
-	/** The WSL distributions, the default one first; empty without WSL. */
-	// ponytail: asks wsl.exe once, on the first use, and keeps the answer until restart
+	/**
+	 * The WSL distributions, the default one first; empty without WSL. Read from the registry, never from
+	 * wsl.exe: Windows has that file without WSL too, and there it opens a console window asking to install WSL.
+	 */
+	// ponytail: asks once, on the first use, and keeps the answer until restart
 	public static synchronized List<String> wslDistributions() {
 		if (distributions == null) {
 			distributions = List.of();
 			try {
-				Process wsl = new ProcessBuilder("wsl.exe", "-l", "-q").redirectErrorStream(true).start(); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
-				distributions = wslText(wsl.getInputStream().readAllBytes()).lines().map(String::strip)
-						.filter(l -> !l.isEmpty()).toList();
+				Process reg = new ProcessBuilder(System.getenv("windir") + "\\System32\\reg.exe", "query", LXSS, "/s") //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+						.redirectErrorStream(true).start();
+				reg.getOutputStream().close();
+				distributions = wslDistributions(new String(reg.getInputStream().readAllBytes(),
+						System.getProperty("sun.jnu.encoding"))); //$NON-NLS-1$
 			} catch (IOException e) {
-				// no WSL
+				// not Windows
 			}
 		}
 		return distributions;
