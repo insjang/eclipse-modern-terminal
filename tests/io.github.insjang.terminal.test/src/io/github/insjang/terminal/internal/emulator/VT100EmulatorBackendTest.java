@@ -2371,4 +2371,81 @@ public class VT100EmulatorBackendTest {
 		assertEquals("ab\ufffd", io.github.insjang.terminal.internal.model.Cells.drawn(term, 0, 0, cells));
 		assertEquals("\ufffd", io.github.insjang.terminal.internal.model.Cells.drawn(term, 0, 2));
 	}
-}
+
+	@Test
+	public void testAMarkWithNothingToGoOntoIsDropped() {
+		ITerminalTextData term = makeITerminalTextData();
+		IVT100EmulatorBackend vt100 = makeBakend(term);
+		term.setMaxHeight(3);
+		vt100.setDimensions(3, 6);
+		for (String mark : new String[] { "\u0301", "\u200b", "\u200d", "\u0301\u0302", "\u1161" }) {
+			vt100.setCursor(0, 0);
+			vt100.appendString("ab");
+			vt100.setCursorColumn(0);
+			vt100.appendString(mark);
+			assertEquals(0, vt100.getCursorColumn());
+			vt100.appendString("X");
+			assertEquals("Xb", Cells.text(term, 0, 0, 6));
+			assertEquals(1, vt100.getCursorColumn());
+		}
+		// in one write with what follows, and after a newline and a resize
+		vt100.setCursorColumn(0);
+		vt100.appendString("\u0301Y");
+		assertEquals("Yb", Cells.text(term, 0, 0, 6));
+		vt100.processNewline();
+		vt100.appendString("\u0301");
+		assertEquals(1, vt100.getCursorColumn());
+		vt100.setDimensions(3, 5);
+		vt100.appendString("\u0301");
+		assertEquals(1, vt100.getCursorColumn());
+		assertEquals("", Cells.text(term, 1, 0, 5));
+	}
+	@Test
+	public void testClustersOnTheLastCellWithoutAutoWrap() {
+		for (boolean deferred : new boolean[] { true, false }) {
+			ITerminalTextData term = makeITerminalTextData();
+			IVT100EmulatorBackend vt100 = makeBakend(term);
+			term.setMaxHeight(2);
+			vt100.setDimensions(2, 4);
+			vt100.setVT100LineWrapping(deferred);
+			vt100.setAutoWrap(false);
+			vt100.setCursor(0, 0);
+			// a mark goes onto the character on the last cell
+			vt100.appendString("abce\u0301");
+			assertEquals("e\u0301", term.getCluster(0, 3));
+			// one that grows wide there takes the last two cells, the line does not wrap
+			vt100.appendString("\u2764\ufe0f");
+			assertEquals("\u2764\ufe0f", term.getCluster(0, 2));
+			assertEquals(2, term.getCellWidth(0, 2));
+			assertEquals("ab\u2764\ufe0f", Cells.text(term, 0, 0, 4));
+			assertEquals("", Cells.text(term, 1, 0, 4));
+			assertEquals(0, vt100.getCursorLine());
+			assertEquals(3, vt100.getCursorColumn());
+		}
+	}
+	@Test
+	public void testEraseAllKeepsRowsWithTextPastTheMarginOrOtherSpaces() {
+		ITerminalTextData term = makeITerminalTextData();
+		IVT100EmulatorBackend vt100 = makeBakend(term);
+		term.setMaxHeight(100);
+		vt100.setDimensions(2, 6);
+		vt100.setCursor(0, 0);
+		vt100.appendString("    x");
+		vt100.setDimensions(2, 3);
+		vt100.setCursor(0, 0);
+		int height = term.getHeight();
+		vt100.eraseAll();
+		assertEquals(height + 1, term.getHeight());
+		vt100.setDimensions(2, 6);
+		assertEquals("    x", Cells.text(term, term.getHeight() - 3, 0, 6));
+		// an ideographic space is text, spaces are not
+		vt100.setCursor(0, 0);
+		vt100.appendString("\u3000");
+		height = term.getHeight();
+		vt100.eraseAll();
+		assertEquals(height + 1, term.getHeight());
+		vt100.appendString("   ");
+		height = term.getHeight();
+		vt100.eraseAll();
+		assertEquals(height, term.getHeight());
+	}}

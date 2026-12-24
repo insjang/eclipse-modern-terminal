@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.util.Random;
 
 import io.github.insjang.terminal.internal.model.Cells;
+import io.github.insjang.terminal.internal.model.CharWidth;
 import io.github.insjang.terminal.internal.model.TerminalTextDataStore;
 import io.github.insjang.terminal.internal.textcanvas.AbstractTextCanvasModel;
 import io.github.insjang.terminal.model.ITerminalTextData;
@@ -67,8 +68,10 @@ public class VT100EmulatorCellsTest {
 			boolean legacy = random.nextBoolean();
 			String whole = cells(text.toString(), new int[0], columns, deferred, legacy);
 			if (text.chars().noneMatch(c -> c == 0x200b || c == 0xfe0e || c == 0xfe0f)
-					&& !text.toString().contains("\u0600\u0600")) { //$NON-NLS-1$
-				// what is written comes back whole, but for what is kept out because it only hides text
+					&& !text.toString().contains("\u0600\u0600") //$NON-NLS-1$
+					&& (text.charAt(0) == 0x600 || CharWidth.cells(text.codePointAt(0)) > 0)) {
+				// what is written comes back whole, but for what is kept out because it only hides
+				// text, and a mark at the start, which has nothing to go onto
 				assertEquals(escape(text.toString()), escape(copied(text.toString(), columns, deferred, legacy)),
 						"copied back"); //$NON-NLS-1$
 			}
@@ -120,7 +123,7 @@ public class VT100EmulatorCellsTest {
 	private static String step(VT100EmulatorBackend vt100, Random random) {
 		int lines = vt100.getLines();
 		int columns = vt100.getColumns();
-		switch (random.nextInt(20)) {
+		switch (random.nextInt(21)) {
 		case 0:
 			vt100.setCursor(random.nextInt(lines), random.nextInt(columns));
 			return "cup"; //$NON-NLS-1$
@@ -172,6 +175,10 @@ public class VT100EmulatorCellsTest {
 		case 15:
 			vt100.processReverseLineFeed();
 			return "ri"; //$NON-NLS-1$
+		case 16:
+			boolean wrap = random.nextBoolean();
+			vt100.setAutoWrap(wrap);
+			return "awm " + wrap; //$NON-NLS-1$
 		default:
 			StringBuilder text = new StringBuilder();
 			for (int i = random.nextInt(4); i >= 0; i--) {

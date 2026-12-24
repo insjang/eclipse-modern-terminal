@@ -503,7 +503,8 @@ public class VT100EmulatorBackend implements IVT100EmulatorBackend {
 	}
 
 	private boolean isBlank(int line) {
-		return Cells.text(fTerminal, line, 0, fColumns).isBlank();
+		// the whole row, also what a narrowed screen keeps past its margin
+		return Cells.row(fTerminal, line, 0).chars().allMatch(c -> c == ' ');
 	}
 
 	@Override
@@ -795,8 +796,13 @@ public class VT100EmulatorBackend implements IVT100EmulatorBackend {
 				int charsUsed = Character.charCount(codePoint);
 				// What goes on with the cluster written last goes onto it, even when that is
 				// on the last cell with a wrap pending: it belongs there, not on the next line.
-				if ((!starts[i] || takesNoCell(codePoint)) && lastCluster() >= 0) {
+				boolean noCell = takesNoCell(codePoint);
+				if ((!starts[i] || noCell) && lastCluster() >= 0) {
 					line = goOn(Character.toString(codePoint));
+					i += charsUsed;
+					continue;
+				}
+				if (noCell) { // nothing to go onto: it is dropped, and the cursor stays
 					i += charsUsed;
 					continue;
 				}
@@ -1055,7 +1061,8 @@ public class VT100EmulatorBackend implements IVT100EmulatorBackend {
 	/**
 	 * A cluster that starts with a code point that takes no cell, such as a zero
 	 * width space or a mark the rules leave on its own, goes onto the cluster
-	 * before it, which has a cell to keep it in. A prefix sign does not: it goes
+	 * before it, which has a cell to keep it in; with none before it, it is dropped.
+	 * A prefix sign does not: it goes
 	 * with what follows it. Decided by the code point alone, so that it does not
 	 * matter where the text was split into writes.
 	 */
@@ -1092,7 +1099,7 @@ public class VT100EmulatorBackend implements IVT100EmulatorBackend {
 		int line = advance(end);
 		fLastText = text;
 		fLastColumn = col;
-		fLastLinesBack = end == fColumns && !fVT100LineWrapping ? 1 : 0;
+		fLastLinesBack = end == fColumns && fAutoWrap && !fVT100LineWrapping ? 1 : 0;
 		fAfterMoves = fMoves;
 		fAfterPending = fWrapPending;
 		return line;
@@ -1125,13 +1132,18 @@ public class VT100EmulatorBackend implements IVT100EmulatorBackend {
 		}
 		if (col + 2 > fColumns) {
 			// on the last cell: a wide character is never split across the margin, so
-			// the cluster moves whole to the next line, the cell it leaves erased
+			// the cluster moves whole to the next line, the cell it leaves erased, or
+			// without wrapping into the last cells it fits in
 			boolean pending = fLastLinesBack == 0;
 			eraseCells(line, col, col + 1);
-			line = pending ? doLineWrap() : toAbsoluteLine(fCursorLine);
-			col = 0;
-			if (fInsertMode) {
-				insertCharacters(2);
+			if (pending && !fAutoWrap) {
+				col = fColumns - 2;
+			} else {
+				line = pending ? doLineWrap() : toAbsoluteLine(fCursorLine);
+				col = 0;
+				if (fInsertMode) {
+					insertCharacters(2);
+				}
 			}
 		} else if (fInsertMode) {
 			insertCharacters(1); // the second cell is room made, not a cell taken from what follows

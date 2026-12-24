@@ -23,8 +23,8 @@ public class PollingTextCanvasModel extends AbstractTextCanvasModel {
 	int fPollInterval = -1;
 	// synchronized output: whether the view leaves the text alone for now
 	private RedrawHold fHold = new RedrawHold();
-	// where a scroll or resize moved the view, or -1: applied with the next copy, as moving
-	// the window over a snapshot held back would show its lines in the wrong places
+	// where a scroll or resize moved the view, or -1: applied with a copy of the text, as
+	// moving the window over an old snapshot would show its lines in the wrong places
 	private int fWindowStart = -1, fWindowSize;
 
 	/**
@@ -50,12 +50,13 @@ public class PollingTextCanvasModel extends AbstractTextCanvasModel {
 	 * Copies the text unless a screen is being drawn. Every look at the text
 	 * comes here, the polls and a scroll or resize alike, and the check and the
 	 * copy are one step, so a screen cannot begin between them. How long the view
-	 * is held back is the {@link RedrawHold}'s to decide.
+	 * is held back is the {@link RedrawHold}'s to decide; only a view moved to lines
+	 * the snapshot does not have is not held back, as they would show blank.
 	 */
 	@Override
 	protected synchronized boolean takeSnapshot() {
 		synchronized (fHold) {
-			if (fHold.holds(System.nanoTime())) {
+			if (fHold.holds(System.nanoTime()) && !showsNewLines()) {
 				return false;
 			}
 			if (fWindowStart >= 0) {
@@ -71,7 +72,15 @@ public class PollingTextCanvasModel extends AbstractTextCanvasModel {
 		return fWindowStart >= 0 || super.isOutOfDate();
 	}
 
-	/** A scroll or resize moves the window with the next copy of the text, not before. */
+	/** @return whether the view was moved to lines that the snapshot does not have */
+	private boolean showsNewLines() {
+		int start = getSnapshot().getInterestWindowStartLine();
+		int size = getSnapshot().getInterestWindowSize(); // -1 for all lines
+		int end = Math.min(fWindowStart + fWindowSize, getSnapshot().getHeight());
+		return fWindowStart >= 0 && size >= 0 && (fWindowStart < start || end > start + size);
+	}
+
+	/** A scroll or resize moves the window with a copy of the text, not before. */
 	@Override
 	public void setVisibleRectangle(int startLine, int startCol, int height, int width) {
 		synchronized (this) {

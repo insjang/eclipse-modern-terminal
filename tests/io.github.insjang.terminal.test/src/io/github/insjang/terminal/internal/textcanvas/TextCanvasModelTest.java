@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.widgets.Display;
 import io.github.insjang.terminal.internal.model.TerminalTextData;
 import io.github.insjang.terminal.model.ITerminalTextDataSnapshot;
 import org.junit.jupiter.api.Test;
@@ -271,4 +272,40 @@ public class TextCanvasModelTest {
 		hold.setRedrawing(false);
 		assertEquals(false, hold.holds(2010 * ms));
 	}
-}
+
+	@Test
+	public void testScrollIntoScrollbackDuringHold() {
+		Display display = Display.getCurrent() != null ? null : new Display();
+		try {
+			TerminalTextData data = new TerminalTextData();
+			data.setDimensions(10, 4);
+			for (int i = 0; i < 10; i++) {
+				data.setChars(i, 0, String.valueOf((char) ('0' + i)).toCharArray(), null);
+			}
+			ITerminalTextDataSnapshot snapshot = data.makeSnapshot();
+			PollingTextCanvasModel model = new PollingTextCanvasModel(snapshot);
+			model.stopPolling();
+			model.setVisibleRectangle(7, 0, 3, 4); // live screen: lines 7..9
+			model.update();
+			model.setSynchronizedOutput(true);
+			data.setChars(9, 0, "z".toCharArray(), null); // the program redraws the live screen
+			model.update();
+			assertEquals('9', model.getTerminalText().getChar(9, 0));
+			model.setVisibleRectangle(2, 0, 3, 4); // the user scrolls up into the history
+			for (int i = 2; i < 5; i++) {
+				assertEquals((char) ('0' + i), model.getTerminalText().getChar(i, 0));
+			}
+			model.setVisibleRectangle(1, 0, 6, 4); // the view grows at both ends
+			for (int i = 1; i < 7; i++) {
+				assertEquals((char) ('0' + i), model.getTerminalText().getChar(i, 0));
+			}
+			// the hold goes on: what is drawn now is not shown yet
+			data.setChars(4, 0, "x".toCharArray(), null);
+			model.update();
+			assertEquals('4', model.getTerminalText().getChar(4, 0));
+		} finally {
+			if (display != null) {
+				display.dispose();
+			}
+		}
+	}}
