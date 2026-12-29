@@ -68,6 +68,10 @@ On Windows, local shells run in the console that Windows Terminal ships (OpenCon
 - Update site: Help > Install New Software > Work with `https://insjang.github.io/eclipse-modern-terminal/updates/` > check Modern Terminal > install > restart
   - The bundles are not signed, so Eclipse asks whether to trust them: Trust Selected
   - Later versions come with Help > Check for Updates
+- Eclipse 2026-09 or older: Eclipse's default update sites include the latest release, so installing or updating any plugin can bring in newer parts of Eclipse itself, and Eclipse may not start again ([eclipse-equinox/p2#1119](https://github.com/eclipse-equinox/p2/issues/1119)). To avoid it, do one of these first:
+  - Install New Software: uncheck "Contact all update sites during install to find required software"
+  - Marketplace or Check for Updates: in Preferences > Install/Update > Available Software Sites, uncheck the sites whose address contains `latest`
+  - Or use Eclipse 2026-12
 - Open it: Window > Show View > Other... > Modern Terminal, or Ctrl+Alt+Shift+M
   - Ctrl+Alt+M opens a terminal at the selected resource
   - Ctrl+Alt+Enter in an editor (or Run Selected Text in Modern Terminal in its context menu) runs the selected text in the terminal shown in Modern Terminal: pasted, then Enter

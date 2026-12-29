@@ -70,6 +70,10 @@ Eclipse Terminal을 fork한 것으로, 별도 뷰 **Modern Terminal**로 기존 
 - 업데이트 사이트: Help → Install New Software → Work with에 `https://insjang.github.io/eclipse-modern-terminal/updates/` 입력 → Modern Terminal 체크 → 설치 → 재시작
   - 코드 서명이 없어 신뢰 여부를 물음: Trust Selected
   - 이후 Help → Check for Updates로 업데이트
+- Eclipse 2026-09 이하: 기본 업데이트 사이트에 최신 릴리스가 들어 있어, 어떤 플러그인이든 설치·업데이트할 때 Eclipse 자체의 부품 일부가 새 버전으로 섞이고 Eclipse가 다시 시작되지 않을 수 있음 ([eclipse-equinox/p2#1119](https://github.com/eclipse-equinox/p2/issues/1119)). 미리 아래 중 하나를 적용
+  - Install New Software: "Contact all update sites during install to find required software" 체크 해제
+  - Marketplace 또는 Check for Updates: Preferences → Install/Update → Available Software Sites에서 주소에 `latest`가 들어간 사이트 체크 해제
+  - 또는 Eclipse 2026-12 사용
 - 열기: Window → Show View → Other... → Modern Terminal, 또는 Ctrl+Alt+Shift+M
   - Ctrl+Alt+M: 선택한 리소스 위치에서 터미널 열기
   - 에디터에서 Ctrl+Alt+Enter (또는 컨텍스트 메뉴의 Run Selected Text in Modern Terminal): 선택한 글자를 Modern Terminal에 보이는 터미널에서 실행 (붙여넣은 뒤 Enter)
